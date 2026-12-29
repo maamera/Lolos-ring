@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lolos Ring</title>
+<meta name="claude:search" content="Game arcade satu ketukan berbahasa Indonesia. Pemain mengetuk layar supaya burung kecil melompat keluar lewat celah ring yang berputar, melewati 60 level di enam dunia berwarna, dengan pilihan level, skor, combo dan tiga nyawa. Dibuat untuk emoziq. One-tap rotating ring timing game, circle escape.">
+<style>
+:root{--bg:#f2683c;--ink:#380c1b;--cream:#fff1dc;--teal:#0b7a7d;--fg:#380c1b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;color-scheme:light;background:var(--bg);color:var(--fg);font:800 16px/1.4 Nunito,system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+h1,h2,b{font-family:"Lilita One","sans-serif-black",Nunito,sans-serif;font-weight:400;margin:0;line-height:1.05}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px 4px;width:100%;max-width:640px;margin:auto auto 0}
+h1{font-size:29px}header div{flex:1}header small{font-size:14px}
+button{font:inherit;color:var(--cream);background:var(--ink);border:0;border-radius:14px;min-height:44px;padding:8px 16px;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--cream);outline-offset:2px}
+.hud{display:flex;justify-content:space-between;padding:4px 16px;width:100%;max-width:640px;margin:0 auto}
+.hud b{display:block;font-size:26px}
+#stage{position:relative;flex:1;max-height:680px;width:100%;margin-bottom:auto;touch-action:manipulation;cursor:pointer}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(320px,calc(100% - 32px));background:var(--cream);border-radius:26px;padding:24px;text-align:center;color:var(--ink);max-height:calc(100% - 16px);overflow-y:auto;box-shadow:0 8px 0 var(--ink)}
+#panel[hidden]{display:none}
+h2{font-size:34px}
+#panel p{margin:10px 0 18px}
+#go{background:var(--teal);width:100%;font-size:19px;min-height:54px}
+header button{padding:8px 13px}
+#mute[aria-pressed=true]{text-decoration:line-through;opacity:.75}
+#pick,#shut{width:100%;margin-top:10px}
+#list h3{margin:16px 0 8px;font-size:16px;text-align:left}
+#list div{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#list div button{padding:0;background:var(--teal)}
+#list div button:disabled{background:#e3cdb0;color:#80604e;cursor:default}
+#main[hidden],#levels[hidden]{display:none}
+</style></head><body>
+<header><div><h1>Lolos Ring</h1><small>oleh emoziq</small></div><button id="open">Level</button><button id="mute" aria-pressed="false" aria-label="Matikan suara">Suara</button></header>
+<div class="hud"><span>Level<b id="lv">1</b></span><span>Skor<b id="sc">0</b></span><span>Nyawa<b id="hp">3</b></span><span>Rekor<b id="hi">0</b></span></div>
+<div id="stage"><canvas id="c" aria-label="Arena ring berputar"></canvas>
+<div id="panel"><div id="main"><h2 id="pt">Siap lompat?</h2><p id="pp">Ketuk saat celah ring ada tepat di atas burung. Tembus semua ring untuk naik level. Ada 60 level di 6 dunia.</p><button id="go">Main</button><button id="pick">Pilih level</button></div>
+<div id="levels" hidden><h2>Pilih level</h2><div id="list"></div><button id="shut">Tutup</button></div></div></div>
+<script>
+{
+const $=i=>document.getElementById(i),cv=$('c'),x=cv.getContext('2d'),TAU=Math.PI*2,UP=-Math.PI/2;
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const INK='#380c1b',CREAM='#fff1dc',TEAL='#0b7a7d',MAX=60;
+// Tiap dunia berisi 10 level: warna plus tingkah ring (balik arah, ngebut, dua celah, celah bernapas)
+const WORLDS=[
+ {n:'Kebun Tomat',bg:'#f2683c',ray:'#f67a4d',disc:'#d94a25',sh:'#8f2417',fg:INK,bird:TEAL,wing:'#08595c',c:['#fff1dc','#ffc857','#ffb3a0'],m:[]},
+ {n:'Laut Dangkal',bg:'#3fb8c4',ray:'#55c5cf',disc:'#17838f',sh:'#0a4f58',fg:'#06282d',bird:'#f2683c',wing:'#b53c17',c:['#fff1dc','#ffd76b','#a9ecea'],m:['flip']},
+ {n:'Ladang Jagung',bg:'#f5bd35',ray:'#f9ca55',disc:'#c97f12',sh:'#754405',fg:INK,bird:'#c22f3d',wing:'#861a27',c:['#fff6d8','#ffe07a','#ffc9a0'],m:['surge']},
+ {n:'Pasar Bunga',bg:'#ee84a6',ray:'#f397b5',disc:'#b83e6b',sh:'#6d1a3b',fg:'#3d0a20',bird:'#0b7a7d',wing:'#08595c',c:['#fff0f3','#ffd0dd','#ffe08a'],m:['twin']},
+ {n:'Hutan Hujan',bg:'#2f7d4f',ray:'#378a59',disc:'#1b5636',sh:'#0a2e1b',fg:'#f3fbe9',bird:'#ffb52e',wing:'#c97f12',c:['#f3fbe9','#b9e36c','#ffcf70'],m:['breath']},
+ {n:'Langit Malam',bg:'#3b2a6b',ray:'#46347b',disc:'#241747',sh:'#120a29',fg:'#f7f0ff',bird:'#ff7d6b',wing:'#b94438',c:['#f7f0ff','#ffd76b','#8fd8e8'],m:['flip','surge','twin','breath']}];
+let world=WORLDS[0],open=1,prev='menu';
+let W=0,H=0,S=0,mode='menu',level=1,score=0,lives=3,combo=0,best=0,quiet=false;
+let rings=[],at=0,pos=0,from=0,to=0,jump=0,hurt=0,shake=0,bits=[],note='',noteT=0,last=0,T=0,ac=null;
+try{best=+localStorage.getItem('lolos-ring-best')||0;open=Math.min(MAX,+localStorage.getItem('lolos-ring-open')||1)}catch(e){}
+
+function build(){
+  const wi=Math.floor((level-1)/10),k=(level-1)%10;world=WORLDS[wi];
+  document.body.style.setProperty('--bg',world.bg);document.body.style.setProperty('--fg',world.fg);
+  // tiap dunia mulai sedikit lebih santai, lalu menanjak
+  const hard=wi*.11+k*.045,n=Math.min(6,3+Math.floor(k/4)+(wi>1?1:0)),g=.098-hard*.032;
+  rings=Array.from({length:n},(_,i)=>{
+    const r=.15+(.31*i)/(n-1),half=Math.min(.8,g/r),m=world.m.length?world.m[(i+k)%world.m.length]:'',on=m&&(i+k)%2===0||m&&k>6||wi===5;
+    const kind=on?m:'',low=kind==='breath'?.62:1,top=kind==='surge'?1.5:1;
+    // batas kecepatan supaya celah selalu terbuka minimal 0,28 detik di titik lompat
+    const cap=2*(half*low-.014/r)/.28/top,w=Math.min(cap,(.9+hard*1.15)*(1.15-i*.06));
+    return{r,base:half,half,a:UP+1+Math.random()*4,w:(i%2?-1:1)*w,v:0,kind,ph:Math.random()*TAU,
+      flip:kind==='flip'?2.2+Math.random()*2:0,t:0,c:world.c[i%3]};
+  });
+  at=0;pos=from=to=0;jump=0;hud();
+}
+const rest=i=>i<=0?0:i>=rings.length?.6:(rings[i-1].r+rings[i].r)/2;
+function hud(){$('lv').textContent=level+'/'+MAX;$('sc').textContent=score;$('hp').textContent=lives;$('hi').textContent=best}
+function beep(f,f2,d,type='triangle'){
+  if(quiet)return;
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();
+    const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type;
+    o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f2,t+d);
+    g.gain.setValueAtTime(.14,t);g.gain.exponentialRampToValueAtTime(.001,t+d);
+    o.connect(g).connect(ac.destination);o.start();o.stop(t+d)}catch(e){}
+}
+function say(s){note=s;noteT=1}
+function burst(col,n){if(!calm)for(let i=0;i<n;i++){const a=Math.random()*TAU,v=.15+Math.random()*.35;bits.push({x:0,y:-pos,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:.6,c:col})}}
+function start(n){level=n;score=0;lives=3;combo=0;bits=[];build();mode='play';$('panel').hidden=true;say(world.n)}
+function tap(){
+  if(mode!=='play'||jump||hurt>0)return;
+  from=pos;to=rest(at+1);jump=1;beep(330,620,.12);
+}
+function finish(title,btn){
+  const rec=score>best,m=mode;
+  if(rec){best=score;try{localStorage.setItem('lolos-ring-best',best)}catch(e){}}
+  hud();$('pt').textContent=title;$('pp').textContent=(rec?'Rekor baru! ':'')+'Skor '+score+', level '+level+' ('+world.n+').';$('go').textContent=btn;
+  setTimeout(()=>{if(mode===m)show(false)},600);
+}
+function show(levels){
+  $('main').hidden=levels;$('levels').hidden=!levels;$('panel').hidden=false;$('panel').scrollTop=0;
+  if(levels)$('list').innerHTML=WORLDS.map((w,i)=>'<h3>'+w.n+'</h3><div>'+Array.from({length:10},(_,j)=>{const l=i*10+j+1;return'<button data-l="'+l+'"'+(l>open?' disabled aria-label="Level '+l+' terkunci"':' aria-label="Level '+l+'"')+'>'+l+'</button>'}).join('')+'</div>').join('');
+}
+function pick(){if(mode!=='menu')prev=mode;mode='menu';show(true)}
+function shut(){mode=prev;if(prev==='play'){$('panel').hidden=true}else show(false)}
+function hit(){
+  jump=0;hurt=.35;from=pos;shake=1;combo=0;lives--;burst(CREAM,14);beep(190,60,.25,'square');say('Kena!');hud();
+  if(lives<=0){
+    mode='over';finish('Nyawa habis','Main lagi');
+  }
+}
+function step(d){
+  T+=d;noteT=Math.max(0,noteT-d);shake=Math.max(0,shake-d*4);
+  for(const r of rings){
+    r.a+=r.w*d*(mode==='menu'?.6:1)*(r.kind==='surge'?1+.5*Math.sin(T*2+r.ph):1);
+    if(r.kind==='breath')r.half=r.base*(.81+.19*Math.sin(T*1.8+r.ph));
+    // mundur lebih singkat daripada maju, supaya celah pasti sampai ke atas burung
+    if(r.flip&&(r.t+=d)>r.flip*(r.v?.35:1)){r.t=0;r.v=1-r.v;r.w=-r.w}
+  }
+  bits=bits.filter(b=>(b.l-=d)>0);for(const b of bits){b.x+=b.vx*d;b.y+=b.vy*d}
+  if(hurt>0){hurt=Math.max(0,hurt-d);const b=rest(at);pos=b+(from-b)*(hurt/.35)}
+  if(jump&&mode==='play'){
+    pos=Math.min(to,pos+d*(at+1===rings.length?.95:.9));
+    const r=rings[at];
+    if(Math.abs(pos-r.r)<.024){
+      let off=Math.abs(Math.atan2(Math.sin(r.a-UP),Math.cos(r.a-UP)));
+      if(r.kind==='twin')off=Math.min(off,Math.PI-off);
+      if(off+.014/r.r>r.half)return hit();
+    }
+    if(pos>=to){
+      jump=0;at++;combo++;const got=10*Math.min(combo,5);score+=got;
+      burst('#ffc857',8);
+      if(at===rings.length){score+=50;beep(520,1040,.3);
+        if(level===MAX){mode='win';prev='win';finish('Kamu tamat!','Main dari awal');return}
+        level++;if(level>open){open=level;try{localStorage.setItem('lolos-ring-open',open)}catch(e){}}
+        build();
+        if(level%10===1){lives=3;say(world.n)}else if(level%4===0&&lives<3){lives++;say('Nyawa +1')}else say('Level '+level)}
+      else{say('+'+got);beep(480+combo*30,720+combo*40,.1)}
+      hud();
+    }
+  }
+}
+function bird(px,py,s){
+  x.save();x.translate(px,py);
+  const st=jump?1.18:1+Math.sin(T*6)*.03;x.scale(1/st,st);
+  const flap=jump?-.9:.25+Math.sin(T*6)*.12;
+  x.fillStyle=world.wing;
+  for(const k of[-1,1]){x.save();x.scale(k,1);x.translate(s*.75,0);x.rotate(flap);x.beginPath();x.ellipse(s*.3,0,s*.6,s*.32,0,0,TAU);x.fill();x.restore()}
+  x.fillStyle=world.bird;x.beginPath();x.arc(0,0,s,0,TAU);x.fill();
+  x.beginPath();x.moveTo(-s*.3,-s*.85);x.quadraticCurveTo(-s*.1,-s*1.6,s*.25,-s*1.45);x.quadraticCurveTo(s*.1,-s*1.1,s*.3,-s*.85);x.fill();
+  x.fillStyle='#fff1dc';x.beginPath();x.ellipse(0,s*.45,s*.6,s*.45,0,0,TAU);x.fill();
+  for(const k of[-1,1]){
+    x.fillStyle='#fff';x.beginPath();x.arc(k*s*.38,-s*.2,s*.3,0,TAU);x.fill();
+    x.fillStyle=INK;x.beginPath();x.arc(k*s*.36,-s*(hurt>0?.12:.28),s*.15,0,TAU);x.fill();
+  }
+  x.fillStyle='#ffc857';x.beginPath();x.moveTo(-s*.2,s*.05);x.lineTo(s*.2,s*.05);x.lineTo(0,s*.36);x.fill();
+  x.restore();
+}
+function draw(){
+  x.clearRect(0,0,W,H);x.save();
+  const sx=calm?0:Math.sin(T*70)*shake*6;x.translate(W/2+sx,H/2);
+  // sinar latar
+  x.fillStyle=world.ray;const L=Math.hypot(W,H);
+  for(let i=0;i<12;i++){const a=i*TAU/12+(calm?0:T*.03);x.beginPath();x.moveTo(0,0);x.arc(0,0,L,a,a+TAU/24);x.fill()}
+  x.fillStyle=world.disc;x.beginPath();x.arc(0,0,S*.495,0,TAU);x.fill();
+  // jalur lompat
+  x.strokeStyle=world.c[2];x.lineWidth=3;x.lineCap='round';x.setLineDash([1,11]);x.beginPath();x.moveTo(0,0);x.lineTo(0,-S*.495);x.stroke();x.setLineDash([]);
+  const lw=S*.026;
+  for(const pass of[0,1])rings.forEach((r,i)=>{
+    const cap=lw/2/(r.r*S),a=r.a+r.half+cap,b=r.a-r.half-cap+TAU;
+    x.lineWidth=lw;x.globalAlpha=i<at?.4:1;
+    x.strokeStyle=pass?r.c:world.sh;
+    const parts=r.kind==='twin'?[[a,b-Math.PI],[a+Math.PI,b]]:[[a,b]];
+    for(const[p,q]of parts){x.beginPath();x.arc(0,pass?0:S*.012,r.r*S,p,q);x.stroke()}
+    x.globalAlpha=1;
+  });
+  for(const b of bits){x.globalAlpha=b.l/.6;x.fillStyle=b.c;x.beginPath();x.arc(b.x*S,b.y*S,S*.009,0,TAU);x.fill()}
+  x.globalAlpha=1;
+  bird(0,-pos*S,S*.026);
+  if(noteT>0){x.globalAlpha=Math.min(1,noteT*2);x.font=Math.round(S*.085)+'px "Lilita One","sans-serif-black",sans-serif';x.textAlign='center';x.lineJoin='round';x.lineWidth=8;x.strokeStyle=INK;x.fillStyle=CREAM;const y=S*.3-(1-noteT)*S*.04;x.strokeText(note,0,y);x.fillText(note,0,y)}
+  x.restore();
+}
+function size(){const b=$('stage').getBoundingClientRect(),q=Math.min(devicePixelRatio||1,2);W=b.width;H=b.height;S=Math.min(W,H)*.98;cv.width=W*q;cv.height=H*q;x.setTransform(q,0,0,q,0,0);draw()}
+function loop(t){let d=Math.min(.05,(t-last)/1000||0);last=t;while(d>0){step(Math.min(d,.008));d-=.008}draw();requestAnimationFrame(loop)}
+
+$('stage').addEventListener('pointerdown',e=>{if(!e.target.closest('#panel'))tap()});
+const play=()=>start(mode==='win'?1:mode==='over'?level:open);
+$('go').addEventListener('click',play);
+$('pick').addEventListener('click',()=>{prev=mode;pick()});
+$('open').addEventListener('click',e=>{e.currentTarget.blur();$('levels').hidden||$('panel').hidden?pick():shut()});
+$('shut').addEventListener('click',()=>shut());
+$('list').addEventListener('click',e=>{const l=+e.target.dataset.l;if(l&&l<=open){prev='play';start(l)}});
+$('mute').addEventListener('click',e=>{quiet=!quiet;e.currentTarget.setAttribute('aria-pressed',quiet);e.currentTarget.blur()});
+addEventListener('keydown',e=>{if(e.code!=='Space'||e.repeat||e.target.closest?.('button'))return;e.preventDefault();if($('panel').hidden)tap();else if(!$('main').hidden)play()});
+const ro=new ResizeObserver(size);
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({mode,level,score,lives,combo}));
+function boot(s){
+  if(s&&s.mode==='play'){level=Math.min(MAX,s.level);open=Math.max(open,level);score=s.score;lives=s.lives;combo=s.combo;mode='play';$('panel').hidden=true}else level=open;
+  build();ro.observe($('stage'));requestAnimationFrame(loop);
+}
+hot?.ready?hot.ready(boot):boot(hot?.data??{});
+}
+</script></body></html>

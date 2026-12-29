@@ -1,0 +1,18 @@
+plugins { id "com.android.application" }
+android {
+    namespace "com.emoziq.lolosring"
+    compileSdk 36
+    defaultConfig {
+        // applicationId tidak bisa diganti lagi setelah aplikasi diunggah ke Play Console
+        applicationId "com.emoziq.lolosring"
+        minSdk 26
+        targetSdk 36
+        // Naikkan versionCode setiap kali mengunggah versi baru
+        versionCode 1
+        versionName "1.0"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
